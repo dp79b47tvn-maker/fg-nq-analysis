@@ -224,6 +224,41 @@ def build():
     )
     ts = r.get("timeline_stats", {})
 
+    # ---- 說明文字用的數字：一律從results.json算，不要寫死(寫死的會跟每天更新的表格對不上) ----
+    bt = {t: r["backtest"][t]["metrics"] for t in TARGET_LABELS}
+    years = f"{bt['NDX']['buy_hold']['years']:.1f}"
+    start_ym, end_ym = (d[:7] for d in full["date_range"])
+    year_span = f"{start_ym[:4]}~{end_ym[:4]}"
+    ic_nq = full["ic"]["NDX"]
+    mid_lo, mid_hi = full["middle_ic"]["NDX"]["score_range"]
+    hm_rng = hmp["score_ranges"]
+    scan = {t: {row["horizon"]: row for row in hs[t]} for t in TARGET_LABELS}
+    horizons = sorted(scan["NDX"])
+
+    def sig_txt(p):
+        return "不顯著" if p >= 0.05 else "達顯著"
+
+    def excess_list(tcol, key):
+        return "、".join(f"{h}天{scan[tcol][h][key]:+.2f}%" for h in horizons)
+
+    def greed_turn(tcol):
+        """最貪婪組從哪個持有期開始一路為負。"""
+        neg = []
+        for h in reversed(horizons):
+            if scan[tcol][h]["greed_excess"] >= 0:
+                break
+            neg.append(h)
+        return f"{neg[-1]}天起轉負" if neg else "到最長持有期都沒有轉負"
+
+    def top_rank(tcol):
+        vals = full["bucket"][tcol]["excess"]
+        return sum(v > vals[-1] for v in vals) + 1
+
+    min_scan_p = min(row["ic"]["pval"] for t in TARGET_LABELS for row in hs[t])
+    dd_peak = max(dd_spx["qcut"], key=lambda q: q["excess"])
+    dd_last = dd_spx["qcut"][-1]
+    dd_last_lo = float(dd_last["label"].split("-")[0])
+
     html = f"""<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -366,15 +401,15 @@ style="color:#2E7D4F">綠點標出分數&lt;25</span>、<span class="fear-tilt" 
     </tr>
   </table></div>
   <p class="sub">* p&lt;0.05　** p&lt;0.01。IC為負，代表分數低（恐懼）對應未來報酬較高，方向符合「恐懼買入」的傳統解讀；IC為正則相反。
-  <b>rho（相關係數）用重疊取樣算</b>（全樣本每日的分數vs未來20日報酬配對，n≈3,866，點估計用到全部資料）；
-  <b>顯著性（星號與p值）用不重疊取樣算</b>（每隔20天取一筆、n≈194），理由見下方紅框。</p>
+  <b>rho（相關係數）用重疊取樣算</b>（全樣本每日的分數vs未來20日報酬配對，n={ic_nq['n']:,}，點估計用到全部資料）；
+  <b>顯著性（星號與p值）用不重疊取樣算</b>（每隔20天取一筆、n={ic_nq['n_nonoverlap']}），理由見下方紅框。</p>
 </div>
 
 <div class="callout warn">
   <b>為什麼rho用重疊、顯著性卻堅持用不重疊？這次的資料剛好是最好的示範。</b>
   你要求把IC取樣改成重疊——rho（相關係數的點估計）用重疊取樣完全沒問題，用到全部每日資料反而更穩定。
   但<b>p值（顯著性）不能用重疊版本</b>：重疊取樣下，今天跟明天的「未來20日報酬」有19天是重疊看同一段行情，
-  相鄰樣本高度自相關，會把樣本數灌水（n從194灌到3,866），讓p值假性地變超小。具體看全樣本：
+  相鄰樣本高度自相關，會把樣本數灌水（n從{ic_nq['n_nonoverlap']}灌到{ic_nq['n']:,}），讓p值假性地變超小。具體看全樣本：
   <ul>
     <li>^NDX：重疊p算出來是 <b>{full['ic']['NDX']['pval_overlap']:.4f}</b>（看起來「顯著」！）——但這是假的；
     不重疊的可信p是 <b>{full['ic']['NDX']['pval']:.3f}</b>（根本不顯著）。</li>
@@ -396,17 +431,17 @@ style="color:#2E7D4F">綠點標出分數&lt;25</span>、<span class="fear-tilt" 
   未來20日平均報酬<b>仍然是正的</b>。原因是整條分桶曲線<b>疊在「大盤長期上漲」這個基準之上</b>，
   不是以0為中心畫出來的。
 </div>
-<p>把CNN指數分數完全丟開，這15.5年裡「隨便挑一天」往後看20個交易日，平均報酬長這樣：</p>
+<p>把CNN指數分數完全丟開，這{years}年裡「隨便挑一天」往後看20個交易日，平均報酬長這樣：</p>
 <div class="table-wrap"><table>
   <tr><th></th><th>無條件平均20日報酬</th><th>中位數</th><th>報酬為負的比例</th></tr>
   <tr><td>^NDX</td><td class="greed-tilt">{uncond_nq['mean']:+.2f}%</td><td>{uncond_nq['median']:+.2f}%</td><td>{uncond_nq['pct_negative']:.1f}%</td></tr>
   <tr><td>SP500</td><td class="greed-tilt">{uncond_spx['mean']:+.2f}%</td><td>{uncond_spx['median']:+.2f}%</td><td>{uncond_spx['pct_negative']:.1f}%</td></tr>
 </table></div>
-<p>這是2011~2026這段罕見長多頭的結果——下面是同一段期間^NDX、SP500的實際走勢（對數座標）：</p>
+<p>這是{year_span}這段罕見長多頭的結果——下面是同一段期間^NDX、SP500的實際走勢（對數座標）：</p>
 <div style="text-align:center;">{price_trend_img}</div>
-<p class="sub">^NDX這15.5年累積漲了約1186%（年化約18.0%），SP500累積約490%（年化約12.2%）。
-在這種背景下，隨便挑一個交易日往後看20天，平均本來就已經是正的（^NDX約+1.46%、SP500約+1.01%），
-而且六成以上的窗口都是正報酬。分桶柱狀圖每一根都疊在這個「地心引力」水位上，
+<p class="sub">^NDX這{years}年累積漲了約{bt['NDX']['buy_hold']['total_return']:.0f}%（年化約{bt['NDX']['buy_hold']['cagr']:.1f}%），SP500累積約{bt['SPX']['buy_hold']['total_return']:.0f}%（年化約{bt['SPX']['buy_hold']['cagr']:.1f}%）。
+在這種背景下，隨便挑一個交易日往後看20天，平均本來就已經是正的（^NDX約{uncond_nq['mean']:+.2f}%、SP500約{uncond_spx['mean']:+.2f}%），
+而且^NDX有{100-uncond_nq['pct_negative']:.0f}%、SP500有{100-uncond_spx['pct_negative']:.0f}%的窗口是正報酬。分桶柱狀圖每一根都疊在這個「地心引力」水位上，
 IC與分桶單調性算的是「分數越高、柱子相對而言有沒有變矮」這個<b>相對關係</b>，不是「柱子有沒有跨過0」——
 就算訊號完全成立，貪婪那組理論上也只需要比恐懼那組矮，不一定要跌破0。</p>
 
@@ -415,10 +450,10 @@ IC與分桶單調性算的是「分數越高、柱子相對而言有沒有變矮
 負的才代表這組真的比同期平均還差：</p>
 {full_excess_charts}
 <p class="sub">扣掉基準線之後，中段到偏貪婪的分組（約第6~19組）大多轉為負的超額報酬，符合「恐懼相對較好、
-貪婪相對較差」的方向。但值得注意的是：<b>第20組（最極端貪婪）在超額報酬版本裡依然反彈回正值</b>，
-是全場數一數二高的一組——不是單調遞減到最低。這代表市場在最極端的貪婪階段，短期內經常
+貪婪相對較差」的方向。但值得注意的是：<b>第20組（最極端貪婪）的超額報酬是 ^NDX {full['bucket']['NDX']['excess'][-1]:+.2f}%、SP500 {full['bucket']['SPX']['excess'][-1]:+.2f}%</b>，
+在20組裡由高到低排第{top_rank('NDX')}、第{top_rank('SPX')}——不是單調遞減到最低。這代表市場在最極端的貪婪階段，短期內經常
 <b>動能延續、繼續噴出</b>，不是立刻反轉向下；分桶分析捕捉到的比較像是「中段偏貪婪時動能開始減弱」，
-而不是「越貪婪就越應該賣出」這種單純的線性關係。這也是上面分桶單調性只有-0.3左右（方向對但不強）
+而不是「越貪婪就越應該賣出」這種單純的線性關係。這也是上面分桶單調性只有^NDX {full['bucket']['NDX']['monotonicity']:+.2f}、SP500 {full['bucket']['SPX']['monotonicity']:+.2f}（方向對但不強）
 的原因之一。</p>
 
 <h3>把第20分位（最貪婪那~5%）單獨抓出來往下拆細，內部有沒有趨勢？</h3>
@@ -429,12 +464,12 @@ n={dd_spx.get('top_n','—')}）單獨拉出來、再往下切細看內部。以
 <div class="callout">
   <b>拆細之後看到一個「倒U」形，原本整組的反彈其實藏著內部結構：</b>
   <ul>
-    <li><b>從「偏貪婪」往「很貪婪」走，超額報酬是先往上爬的</b>（動能延續）：SP500大約在中段子組
-    衝到最高（qcut最高那組約+0.53%），這段是撐起「第20組整組反彈」的主力。</li>
-    <li><b>但真正最極端的貪婪（分數約92以上）就開始往下掉，不再是最高：</b>
-    SP500最極端那個qcut子組（{dd_spx.get('qcut',[{}])[-1].get('label','—')} 分）超額報酬掉到 {dd_spx.get('qcut',[{}])[-1].get('excess',0):+.2f}%，直接翻負。</li>
-    <li>換句話說：<b>「第20組整組反彈成正」這件事，主要是分數85~91這種「貪婪但還沒到極端」的區間貢獻的，
-    不是真正最極端那一小撮</b>。真正最極端貪婪（92分以上）其實已經開始出現「退燒」的跡象，方向跟直覺一致，
+    <li><b>從「偏貪婪」往「很貪婪」走，超額報酬是先往上爬的</b>（動能延續）：SP500在{dd_peak['label']}分那個子組
+    最高（{dd_peak['excess']:+.2f}%），這段是撐起「第20組整組反彈」的主力。</li>
+    <li><b>但真正最極端的貪婪（分數約{dd_last_lo:.0f}以上）就不再是最高：</b>
+    SP500最極端那個qcut子組（{dd_spx.get('qcut',[{}])[-1].get('label','—')} 分）超額報酬是 {dd_last['excess']:+.2f}%{'，已經翻負' if dd_last['excess'] < 0 else ''}。</li>
+    <li>換句話說：<b>「第20組整組反彈成正」這件事，主要是{dd_last_lo:.0f}分以下「貪婪但還沒到極端」的區間貢獻的，
+    不是真正最極端那一小撮</b>。真正最極端貪婪（{dd_last_lo:.0f}分以上）其實已經開始出現「退燒」的跡象，方向跟直覺一致，
     只是這一小撮的樣本較薄，統計上需要謹慎解讀，不能當成確定的結論。</li>
   </ul>
   這也解釋了為什麼前面用20組看的時候，最右邊那根會反彈——因為第20組把「貪婪但不極端」跟「極端貪婪」
@@ -443,7 +478,7 @@ n={dd_spx.get('top_n','—')}）單獨拉出來、再往下切細看內部。以
 
 <h3>把最恐懼、最貪婪兩端各拿掉4組，中間段還有沒有方向性？</h3>
 <p>整條分桶曲線的「方向」，有多少其實是被頭尾兩端的極端讀數撐起來的？<b>頭尾各拿掉4組</b>
-（20組裡拿掉8組，只留中間12組，大約對應30~68分這個更嚴格定義的「中性」區間），重新算一次
+（20組裡拿掉8組，只留中間12組，大約對應{mid_lo:.0f}~{mid_hi:.0f}分這個更嚴格定義的「中性」區間），重新算一次
 CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不重疊，方法跟主IC表一致）：</p>
 <div class="card">
   <div class="table-wrap"><table>
@@ -457,7 +492,7 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
 <div class="callout">
   <b>改用重疊取樣（更多樣本、點估計更穩）之後，中間段的答案變得更乾脆：幾乎是0，沒有例外。</b>
   全樣本^NDX中間段IC只有{full['middle_ic']['NDX']['rho']:+.3f}（p={full['middle_ic']['NDX']['pval']:.3f}，
-  不顯著），SP500 {full['middle_ic']['SPX']['rho']:+.3f}（p={full['middle_ic']['SPX']['pval']:.3f}，也不顯著）；
+  {sig_txt(full['middle_ic']['NDX']['pval'])}），SP500 {full['middle_ic']['SPX']['rho']:+.3f}（p={full['middle_ic']['SPX']['pval']:.3f}，{sig_txt(full['middle_ic']['SPX']['pval'])}）；
   兩段子時期同樣都貼著0：第三方重建期間^NDX {p1['middle_ic']['NDX']['rho']:+.3f}、官方API期間^NDX
   {p2['middle_ic']['NDX']['rho']:+.3f}。（附帶一提：早先用「不重疊、樣本較小」的取樣方式算過一次，
   曾經算出一個勉強顯著的正值——現在用重疊取樣、樣本數從一百多筆增加到兩千多筆之後，那個訊號就消失了，
@@ -483,26 +518,26 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
   </ul>
 </div>
 
-<h3>^NDX 回測（全樣本，2011-01 ~ 2026-07）</h3>
+<h3>^NDX 回測（全樣本，{start_ym} ~ {end_ym}）</h3>
 {backtest_table('NDX')}
 <div style="text-align:center;margin-top:10px;">{backtest_chart('NDX')}</div>
 
-<h3>SP500 回測（全樣本，2011-01 ~ 2026-07）</h3>
+<h3>SP500 回測（全樣本，{start_ym} ~ {end_ym}）</h3>
 {backtest_table('SPX')}
 <div style="text-align:center;margin-top:10px;">{backtest_chart('SPX')}</div>
 
 <div class="callout warn">
   <b>結果跟直覺可能相反：兩套訊號策略都遠遠輸給乾脆買進持有。</b>
-  ^NDX買進持有15.5年累積 {r['backtest']['NDX']['metrics']['buy_hold']['total_return']:+.0f}%
+  ^NDX買進持有{years}年累積 {r['backtest']['NDX']['metrics']['buy_hold']['total_return']:+.0f}%
   （年化{r['backtest']['NDX']['metrics']['buy_hold']['cagr']:+.1f}%、Sharpe
   {r['backtest']['NDX']['metrics']['buy_hold']['sharpe']:.2f}）；「恐懼多單／貪婪空手」只累積
   {r['backtest']['NDX']['metrics']['long_only_tilt']['total_return']:+.0f}%
   （年化{r['backtest']['NDX']['metrics']['long_only_tilt']['cagr']:+.1f}%）；「恐懼多單／貪婪放空」
   幾乎打平，累積只有{r['backtest']['NDX']['metrics']['long_short']['total_return']:+.1f}%
-  （年化{r['backtest']['NDX']['metrics']['long_short']['cagr']:+.2f}%，15年幾乎沒賺錢）。SP500也是同樣的型態。
+  （年化{r['backtest']['NDX']['metrics']['long_short']['cagr']:+.2f}%，{years}年幾乎沒賺錢）。SP500也是同樣的型態。
   <br><br>
-  原因直接跟第一節「地心引力」的發現連在一起：這15.5年是罕見的長多頭，「恐懼多單／貪婪空手」策略平均
-  只有約19%的時間持有多單（其餘時間空手在等分數變低），錯過了大部分的漲幅；「恐懼多單／貪婪放空」
+  原因直接跟第一節「地心引力」的發現連在一起：這{years}年是罕見的長多頭，「恐懼多單／貪婪空手」策略平均
+  持倉只有約{bt['NDX']['long_only_tilt']['avg_abs_position']*100:.0f}%（其餘資金空手在等分數變低），錯過了大部分的漲幅；「恐懼多單／貪婪放空」
   更慘，貪婪時的空單持續在跟這段長期上漲的趨勢對作，把買進持有原本該賺到的報酬幾乎全部吃掉。
   「恐懼多單／貪婪空手」的最大回撤（^NDX {r['backtest']['NDX']['metrics']['long_only_tilt']['max_dd']:.1f}%）
   確實比買進持有（{r['backtest']['NDX']['metrics']['buy_hold']['max_dd']:.1f}%）小很多，波動也低很多，
@@ -511,8 +546,8 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
   仍然明顯贏過恐懼多單／貪婪空手（{r['backtest']['NDX']['metrics']['long_only_tilt']['sharpe']:.2f}）。
   <br><br>
   這跟上一節「不宜放空」的結論方向一致，但這裡的回測把它量化得更清楚：不只是「放空會少賺一點」，
-  而是<b>放空在這段長多頭裡幾乎抵銷了訊號原本該有的優勢，讓15年的報酬幾乎歸零</b>。
-  這個結果高度依賴這15.5年剛好是大多頭的樣本背景，如果换成一段長期盤整或空頭主導的期間，
+  而是<b>放空在這段長多頭裡幾乎抵銷了訊號原本該有的優勢，讓{years}年的報酬幾乎歸零</b>。
+  這個結果高度依賴這{years}年剛好是大多頭的樣本背景，如果换成一段長期盤整或空頭主導的期間，
   三套策略的相對表現可能完全不同——這是用歷史回測評估任何時機策略時都有的限制，不是這個指數獨有的問題。
 </div>
 
@@ -536,19 +571,18 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
   <b>答案跟直覺可能相反：這個訊號不是短線訊號，反而更像中長線訊號。</b>
   三個觀察：
   <ul>
-    <li><b>整體IC在任何持有期都沒有達到統計顯著</b>（3天到90天，p值全部大於0.1，大部分甚至大於0.3）——
+    <li><b>整體IC在各持有期{'都沒有達到統計顯著' if min_scan_p >= 0.05 else '大多沒有達到統計顯著'}</b>（{horizons[0]}天到{horizons[-1]}天，^NDX與SP500合計最小的p值是{min_scan_p:.2f}）——
     不是「短線比較有效、長線比較沒用」，而是不管持有期長短，CNN分數對「整條0~100分」的區辨力
     始終偏弱，這點在3天、20天、90天都一樣。</li>
     <li><b>最恐懼那組的超額報酬，是隨著持有期拉長而愈來愈明顯，不是愈來愈短愈準：</b>
-    3天只有+0.13%，5天甚至轉負（-0.00%），10天+0.45%，20天+1.92%，一路到90天累積到+5.40%。
+    {excess_list('NDX', 'fear_excess')}。
     如果「恐懼買入」這個效應是真的，看起來比較像是「市場從恐慌中花數週到數月慢慢修復」的中期現象，
     不是「恐慌隔天就反彈」的短線現象——3~5天的窗口幾乎看不到任何優勢。</li>
-    <li><b>最貪婪那組的超額報酬，要拉長到60天以上才轉負</b>（40天以前都還是正的，60天-0.88%、
-    90天-1.79%）。意思是：如果貪婪之後真的有「退燒」，這個退燒也是要數個月的時間才會顯現，
+    <li><b>最貪婪那組的超額報酬，{greed_turn('NDX')}</b>（{excess_list('NDX', 'greed_excess')}）。意思是：如果貪婪之後真的有「退燒」，這個退燒也是要數個月的時間才會顯現，
     不是進場後幾天內就會發生的事。</li>
   </ul>
-  SP500的型態完全一樣（最恐懼超額報酬從3天的+0.02%一路爬升到90天的+3.09%；最貪婪超額報酬在
-  40天轉負、90天來到-3.63%），不是^NDX單獨的巧合。
+  SP500的型態相近（最恐懼超額報酬從3天的{scan['SPX'][3]['fear_excess']:+.2f}%到90天的{scan['SPX'][90]['fear_excess']:+.2f}%；最貪婪超額報酬
+  {greed_turn('SPX')}，90天是{scan['SPX'][90]['greed_excess']:+.2f}%），不是^NDX單獨的巧合。
 </div>
 
 <h3>報酬趨勢熱力圖：所有分數水位 × 每一天到第60天，一次看完</h3>
@@ -563,12 +597,12 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
 <div class="callout">
   <b>扣掉地心引力之後，分數的影響一目了然，而且跟前面所有分析完全對得起來：</b>
   <ul>
-    <li><b>最底下兩列（D1、D2，最恐懼，分數約0~29）整條紅、而且越往右越紅</b>——恐懼時買、持有越久（往30~60天）
+    <li><b>最底下兩列（D1、D2，最恐懼，分數約{hm_rng[0][0]:.0f}~{hm_rng[1][1]:.0f}）整條偏紅，D1越往右越紅</b>——恐懼時買、持有越久（往30~60天）
     超額報酬越明顯。這跟線圖「最恐懼超額報酬隨持有期爬升」是同一件事，只是這裡看得到它是一整片、不是單一個數字。</li>
-    <li><b>中間（D5、D6，分數約44~57的「中性」）整條最藍</b>——這是超額報酬最差的一區，印證了前面「中間分數
+    <li><b>中間（D5、D6，分數約{hm_rng[4][0]:.0f}~{hm_rng[5][1]:.0f}的「中性」）偏藍，D5整條最藍</b>——這是超額報酬最差的一區，印證了前面「中間分數
     沒有可靠正向訊號、甚至偏弱」的結論。</li>
     <li><b>最上面兩列（D9、D10，最貪婪）短持有期還偏中性，但拉長到40天以上就轉藍（負超額）</b>——貪婪的「退燒」
-    確實存在，但要數個月才顯現，短線看不到。這也跟前面「最貪婪要60天以上才轉負」一致。</li>
+    確實存在，但要數個月才顯現，短線看不到。這也跟前面「最貪婪組：^NDX {greed_turn('NDX')}、SP500 {greed_turn('SPX')}」一致。</li>
   </ul>
   一句話：<b>紅在左下、藍在中間跟右上</b>——恐懼＋中長線持有是唯一持續偏紅（偏強）的角落，中性最弱，貪婪要很久才退燒。
 </div>
@@ -590,7 +624,7 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
     <tr>
       <td><b>&gt;75 最貪婪</b></td>
       <td class="dim">沒有證據支持放空或大幅減碼（3~40天超額報酬多為正）</td>
-      <td class="greed-tilt">歷史上60天以上開始出現負超額報酬，但樣本已經偏薄（見上表n值），不宜當成精準的出場時間點</td>
+      <td class="greed-tilt">歷史上^NDX {greed_turn('NDX')}、SP500 {greed_turn('SPX')}，但樣本已經偏薄（見上表n值），不宜當成精準的出場時間點</td>
     </tr>
   </table>
   <p class="sub">
@@ -735,7 +769,7 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
     恐懼多單／貪婪空手（<code>clip((50-分數)/50, 0, 1)</code>）、恐懼多單／貪婪放空
     （<code>clip((50-分數)/50, -1, 1)</code>，跟美債專案<code>position_size()</code>公式相同）。
     績效指標（CAGR、年化波動、Sharpe、Sortino、最大回撤）皆為自行用日報酬序列計算，
-    無風險利率簡化為0；只跑全樣本（2011-01~2026-07），沒有拆兩段子時期，因為策略回測本來就需要
+    無風險利率簡化為0；只跑全樣本（{start_ym}~{end_ym}），沒有拆兩段子時期，因為策略回測本來就需要
     夠長的期間才有意義，拆開後樣本太短、複利效果會被扭曲，參考價值有限。</li>
   </ul>
 </div>
@@ -767,18 +801,18 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
   </p>
   <p>
     <b>訊號的方向性幾乎完全集中在頭尾的極端讀數，中間的「中性」區間沒有規律。</b>把最恐懼、
-    最貪婪兩端各拿掉4組、只留中間12組（約30~68分）重算IC，全樣本^NDX是
-    {full['middle_ic']['NDX']['rho']:+.3f}（p={full['middle_ic']['NDX']['pval']:.3f}，不顯著），
-    SP500是{full['middle_ic']['SPX']['rho']:+.3f}（p={full['middle_ic']['SPX']['pval']:.3f}，也不顯著），
+    最貪婪兩端各拿掉4組、只留中間12組（約{mid_lo:.0f}~{mid_hi:.0f}分）重算IC，全樣本^NDX是
+    {full['middle_ic']['NDX']['rho']:+.3f}（p={full['middle_ic']['NDX']['pval']:.3f}，{sig_txt(full['middle_ic']['NDX']['pval'])}），
+    SP500是{full['middle_ic']['SPX']['rho']:+.3f}（p={full['middle_ic']['SPX']['pval']:.3f}，{sig_txt(full['middle_ic']['SPX']['pval'])}），
     兩段子時期同樣都貼著0。意思是：CNN分數落在中性區間時，對未來20日報酬沒有清楚、可靠、能重複驗證的
     區辨力；真正有訊息量的只有最恐懼那一小段（最貪婪那段則因為動能延續效應，也不像單純的反向訊號）。
   </p>
   <p>
     <b>把訊號變成策略之後，長期報酬遠遠落後買進持有。</b>全樣本回測顯示，「恐懼多單／貪婪空手」
-    策略15.5年只累積{r['backtest']['NDX']['metrics']['long_only_tilt']['total_return']:+.0f}%（^NDX），
+    策略{years}年只累積{r['backtest']['NDX']['metrics']['long_only_tilt']['total_return']:+.0f}%（^NDX），
     「恐懼多單／貪婪放空」更只有{r['backtest']['NDX']['metrics']['long_short']['total_return']:+.1f}%，
     兩者都遠遠不敵買進持有的{r['backtest']['NDX']['metrics']['buy_hold']['total_return']:+.0f}%——
-    根本原因就是第一節講的「地心引力」：這15.5年是罕見長多頭，任何讓你長時間空手或做空的策略，
+    根本原因就是第一節講的「地心引力」：這{years}年是罕見長多頭，任何讓你長時間空手或做空的策略，
     都會持續錯過這段漲幅。這印證了「貪婪時不宜放空」的直覺，但也進一步顯示：<b>就連「貪婪時只是
     空手觀望、不做多不做空」，付出的機會成本可能已經比想像中大得多。</b>如果只看風險（最大回撤、
     波動度），恐懼多單／貪婪空手確實比買進持有溫和很多，這是它唯一站得住腳的優勢，但這是用犧牲
@@ -787,7 +821,7 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
   <p>
     整體結論：這個指數的「恐懼」端有一致、值得留意的逆向訊號，「貪婪」端不宜當成放空理由（甚至
     不宜當成大幅減碼的理由），中間九成的分數區間本身規律性很弱，比較適合當成極端值的警示器，而不是
-    拿來對整條0~100分做連續、線性的持倉調整訊號。以上所有結論都建立在2011~2026這段特定的歷史樣本
+    拿來對整條0~100分做連續、線性的持倉調整訊號。以上所有結論都建立在{year_span}這段特定的歷史樣本
     （尤其是長期大多頭的背景）之上，換一段市場風格不同的樣本，結果可能不同。
   </p>
 </div>
