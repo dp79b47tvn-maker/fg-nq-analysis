@@ -87,6 +87,12 @@ def main():
     else:
         print(f"✓ {len(imgs)} 張嵌入圖表都是合法PNG")
 
+    no_alt = len(re.findall(r"<img(?![^>]*\salt='[^']+')", html))
+    if no_alt:
+        ok = fail(f"{no_alt} 張圖沒有替代文字(alt)")
+    if 'name="viewport"' not in html:
+        ok = fail("缺少 viewport 設定，手機會用桌機寬度顯示")
+
     # ---- 4. 必要章節都在 ----
     missing = [s for s in REQUIRED_SECTIONS if s not in html]
     if missing:

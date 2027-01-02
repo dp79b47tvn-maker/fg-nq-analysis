@@ -59,9 +59,13 @@ def build():
 
     def chart_img(pname, tcol, key="chart_base64"):
         b = periods[pname]["bucket"][tcol]
+        d0, d1 = periods[pname]["date_range"]
         if b is None or b.get(key) is None:
             return "<p class='dim'>（無法產生此圖）</p>"
-        return f"<img src='data:image/png;base64,{b[key]}' style='width:100%;max-width:760px;'/>"
+        kind = {"chart_base64": "20日平均報酬", "excess_chart_base64": "20日平均超額報酬",
+                "middle_chart_base64": "只看中間12組的20日平均報酬"}[key]
+        alt = f"{TARGET_LABELS[tcol]} 依CNN分數分組的{kind}柱狀圖（{d0} 至 {d1}）"
+        return f"<img alt='{alt}' src='data:image/png;base64,{b[key]}' style='width:100%;max-width:760px;'/>"
 
     full_charts = f"""
       <div class="chart-pair">
@@ -76,14 +80,14 @@ def build():
       </div>"""
 
     price_trend_img = (
-        f"<img src='data:image/png;base64,{r['price_trend_chart_base64']}' "
+        f"<img alt='^NDX 與 SP500 的價格走勢圖（對數座標）' src='data:image/png;base64,{r['price_trend_chart_base64']}' "
         f"style='width:100%;max-width:820px;'/>"
         if r.get("price_trend_chart_base64") else "<p class='dim'>（無法產生走勢圖）</p>"
     )
 
     dd = r.get("top_bucket_drilldown", {})
     drilldown_img = (
-        f"<img src='data:image/png;base64,{dd['chart_base64']}' style='width:100%;max-width:860px;'/>"
+        f"<img alt='SP500 最貪婪組再拆成小組的未來20日超額報酬柱狀圖' src='data:image/png;base64,{dd['chart_base64']}' style='width:100%;max-width:860px;'/>"
         if dd.get("chart_base64") else "<p class='dim'>（無法產生拆細圖）</p>"
     )
     dd_ndx = (dd.get("data") or {}).get("NDX") or {}
@@ -145,14 +149,14 @@ def build():
     # ---- 不同持有期的訊號強度掃描 ----
     hs = r.get("horizon_scan", {})
     horizon_scan_img = (
-        f"<img src='data:image/png;base64,{hs['chart_base64']}' style='width:100%;max-width:820px;'/>"
+        f"<img alt='3到90天各持有期的IC，以及最恐懼組與最貪婪組超額報酬的折線圖' src='data:image/png;base64,{hs['chart_base64']}' style='width:100%;max-width:820px;'/>"
         if hs.get("chart_base64") else "<p class='dim'>（無法產生持有期掃描圖）</p>"
     )
 
     # ---- 報酬趨勢熱力圖 ----
     hmp = r.get("heatmap", {})
     excess_heatmap_img = (
-        f"<img src='data:image/png;base64,{hmp['excess_chart_base64']}' style='width:100%;max-width:900px;'/>"
+        f"<img alt='分數組別與持有天數的超額報酬熱力圖' src='data:image/png;base64,{hmp['excess_chart_base64']}' style='width:100%;max-width:900px;'/>"
         if hmp.get("excess_chart_base64") else "<p class='dim'>（無法產生超額報酬熱力圖）</p>"
     )
 
@@ -210,15 +214,15 @@ def build():
         c = r["backtest"][tcol].get("chart_base64")
         if not c:
             return "<p class='dim'>（無法產生回測圖）</p>"
-        return f"<img src='data:image/png;base64,{c}' style='width:100%;max-width:820px;'/>"
+        return f"<img alt='{TARGET_LABELS[tcol]} 買進持有與兩種恐懼貪婪策略的累積淨值圖' src='data:image/png;base64,{c}' style='width:100%;max-width:820px;'/>"
 
     timeline_img = (
-        f"<img src='data:image/png;base64,{r['timeline_chart_base64']}' "
+        f"<img alt='CNN分數與 ^NDX、SP500 價格走勢的時間軸對照圖，標出分數低於25與高於75的日子' src='data:image/png;base64,{r['timeline_chart_base64']}' "
         f"style='width:100%;max-width:820px;'/>"
         if r.get("timeline_chart_base64") else "<p class='dim'>（無法產生時間軸對照圖）</p>"
     )
     timeline_excess_img = (
-        f"<img src='data:image/png;base64,{r['timeline_excess_chart_base64']}' "
+        f"<img alt='CNN分數與未來20日超額報酬的時間軸對照圖，標出分數低於25與高於75的日子' src='data:image/png;base64,{r['timeline_excess_chart_base64']}' "
         f"style='width:100%;max-width:820px;'/>"
         if r.get("timeline_excess_chart_base64") else "<p class='dim'>（無法產生超額報酬時間軸圖）</p>"
     )
@@ -263,6 +267,7 @@ def build():
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>CNN恐懼貪婪指數(股市版) 對 ^NDX / SP500 預測力驗證報告</title>
 <style>
   :root {{
@@ -340,6 +345,13 @@ def build():
     background: linear-gradient(90deg, var(--fear), color-mix(in srgb, var(--fear) 40%, var(--greed)), var(--greed));
   }}
   .gauge-label {{ font-family: var(--font-display); font-size: 0.82em; color: var(--dim); white-space: nowrap; }}
+  @media (max-width: 600px) {{
+    body {{ padding: 24px 14px 60px; }}
+    .card {{ padding: 14px; }}
+    .chart-pair > div {{ flex-basis: 100%; }}
+    th, td {{ padding: 7px 8px; }}
+    .table-wrap table {{ min-width: 520px; }}
+  }}
   footer {{ margin-top: 4.5em; padding-top: 1.2em; border-top: 1px solid var(--border); color: var(--dim); font-size: 0.85em; }}
 </style>
 </head>
@@ -608,7 +620,7 @@ CNN分數跟未來報酬的Spearman相關（rho用重疊取樣、顯著性用不
 </div>
 
 <h3>那「不同分數，短線該怎麼操作」這個問題，誠實的答案是什麼？</h3>
-<div class="card">
+<div class="card table-wrap">
   <table>
     <tr><th>CNN分數</th><th>幾天內的短線（3~10個交易日）</th><th>幾週到幾個月（20~90個交易日）</th></tr>
     <tr>
