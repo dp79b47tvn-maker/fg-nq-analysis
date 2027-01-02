@@ -56,7 +56,8 @@ def main():
         print(f"✓ <table> 標籤配對（{table_open} 對）")
 
     # ---- 2. f-string殘留痕跡 ----
-    if "None" in html:
+    # 先拿掉圖片的base64：約224萬個隨機字元，每天約13%機率剛好拼出"None"而誤判
+    if "None" in re.sub(r"base64,[A-Za-z0-9+/=]+", "", html):
         ok = fail("html裡出現字面值 'None'，可能有f-string套用到空值沒處理")
     else:
         print("✓ 沒有殘留的 'None' 字面值")
