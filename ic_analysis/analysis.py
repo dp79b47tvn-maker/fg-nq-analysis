@@ -794,6 +794,7 @@ def run_all():
                 results["periods"][pname]["bucket"][tcol] = {
                     "monotonicity": bucket["monotonicity"],
                     "n_buckets": len(bucket["table"]),
+                    "excess": bucket["table"]["excess_fwd_ret"].tolist(),
                     "n_low_confidence": int(bucket["table"]["low_confidence"].sum()),
                     "chart_base64": chart,
                     "excess_chart_base64": excess_chart,
@@ -825,6 +826,7 @@ def run_all():
             hm_map, "excess", "報酬趨勢熱力圖：超額報酬（減去同持有期無條件平均）",
             "超額報酬 (%)"),
         "max_h": HEATMAP_MAX_HORIZON,
+        "score_ranges": hm_map["NDX"]["score_ranges"],
     }
 
     # ---------------------------------------------------- 不同持有期的訊號強度掃描（全樣本）
